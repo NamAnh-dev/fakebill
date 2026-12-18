@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# Ảnh biên lai thật (có thông tin cá nhân): KHÔNG đưa lên GitHub
+data/
+# Môi trường Python riêng của project
+.venv/
+# File tạm của công cụ kiểm tra chất lượng / độ phủ test
+.coverage

@@ -1,0 +1,11 @@
+# Bản ĐẦY ĐỦ, có đọc chữ tự động (OCR). Cài trong môi trường riêng .venv (xem README).
+# EasyOCR cần OpenCV bản "headless": KHÔNG cài chung với opencv-python (bản có cửa sổ, Hand Magic dùng).
+numpy>=1.26
+pillow>=10.0
+opencv-python-headless>=4.8
+streamlit>=1.40
+easyocr>=1.7     # kéo theo PyTorch (bản CPU, vài trăm MB)
+pandas>=2.0      # cho src/evaluate_ocr.py
+tabulate>=0.9
+qrcode>=7.4
+pytest>=8.0

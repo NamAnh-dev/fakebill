@@ -1,0 +1,7 @@
+# Thư viện cho FakeBill
+numpy>=1.26
+pillow>=10.0     # đọc ảnh, phân tích ELA
+opencv-python>=4.8  # đọc mã QR trong ảnh (trong .venv dùng bản headless, xem requirements-ocr.txt)
+streamlit>=1.40
+qrcode>=7.4      # chỉ dùng trong test: tạo ảnh mã QR mẫu
+pytest>=8.0

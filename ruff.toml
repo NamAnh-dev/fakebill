@@ -1,0 +1,11 @@
+# Kiểm tra chất lượng code: chạy `ruff check .` trong thư mục project
+line-length = 110
+extend-exclude = ["data", "models", "results"]
+
+[lint]
+# E/W: lỗi trình bày, F: lỗi thật (biến chưa dùng, import thừa...), B: lỗi hay gặp,
+# I: thứ tự import, UP: cú pháp Python mới, SIM: chỗ viết được đơn giản hơn
+select = ["E", "W", "F", "B", "I", "UP", "SIM"]
+
+[lint.isort]
+known-first-party = ["src", "app", "tests"]
