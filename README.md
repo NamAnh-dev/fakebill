@@ -4,25 +4,13 @@
 > chủ trọ, shipper. FakeBill kiểm tra các thông tin trên biên lai có **mâu thuẫn với nhau** không.
 > Kết luận không bao giờ là "biên lai thật": cách chắc chắn duy nhất là mở app ngân hàng của bạn.
 
+**In English:** FakeBill checks Vietnamese bank-transfer receipts for internal inconsistencies: amount in digits vs in words, receiver account vs your own VietQR code, time, transaction ID, plus Error Level Analysis for edited JPEGs. EasyOCR fills in the fields; on 60 synthetic test images 68.3% have all 5 fields correct and 0% get a false "amount mismatch" alert. Not yet evaluated on real receipts. The result is only a warning: always confirm in your banking app. Python, 61 tests.
+
 **Trạng thái:** bản thứ hai, có **OCR đọc tự động** (EasyOCR, tiếng Việt), viết hoàn toàn bằng Python,
 61 test, `ruff` không báo lỗi. Đã đo OCR trên ảnh chữ tổng hợp; **chưa đo trên ảnh biên lai thật**,
 vì chưa có bộ dữ liệu public nào. Xem mục "Thu dữ liệu".
 
-## Kiểm tra những gì
-
-| Công cụ | Dấu hiệu | Điểm |
-| --- | --- | ---: |
-| Số tiền bằng số và bằng chữ | Không khớp: kiểu sửa hay gặp nhất (sửa số to, quên dòng chữ) | +3 |
-| Tài khoản nhận | Không phải tài khoản của bạn (so với mã VietQR của bạn) | +3 |
-| Số tiền phải trả | Biên lai ghi ít hơn số tiền khách nợ | +3 |
-| Thời gian | Ở tương lai: +3. Cũ hơn 1 ngày (có thể gửi lại biên lai cũ): +1 | +1 / +3 |
-| Mã giao dịch | Không có mã giao dịch / mã tham chiếu | +1 |
-| Dấu vết chỉnh ảnh (ELA) | Có vùng ảnh "sáng" bất thường (chỉ với ảnh JPEG) | +1 |
-| Tài khoản nhận khớp | Đúng tài khoản của bạn (kể cả khi bị che "****6789") | −1 |
-
-Tổng điểm từ 3 trở lên → **"Đáng ngờ"**. Thấp hơn → **"Chưa thấy mâu thuẫn"**, kèm lời nhắc kiểm tra trong app ngân hàng.
-
-## OCR: đọc tự động, người dùng luôn sửa lại được
+## Kết quả chính: OCR đọc tự động
 
 Bấm **"Đọc tự động bằng OCR"**: app đọc ảnh, ghép các mảnh chữ thành dòng, tìm nhãn ("Số tiền", "Mã giao dịch"...)
 rồi điền sẵn các ô. Người dùng **so lại với ảnh và sửa** trước khi bấm Kiểm tra.
@@ -71,6 +59,20 @@ Sau khi sửa, bộ dev đạt 58%; bộ test (chưa từng nhìn) đạt 68%.
    trắng (giống biên lai), ELA gần như **không phát hiện** được kiểu gõ đè số tiền. Vì vậy ELA chỉ được +1 điểm,
    và kiểm tra mâu thuẫn mới là phần chính.
 
+## Cách hoạt động: kiểm tra những gì
+
+| Công cụ | Dấu hiệu | Điểm |
+| --- | --- | ---: |
+| Số tiền bằng số và bằng chữ | Không khớp: kiểu sửa hay gặp nhất (sửa số to, quên dòng chữ) | +3 |
+| Tài khoản nhận | Không phải tài khoản của bạn (so với mã VietQR của bạn) | +3 |
+| Số tiền phải trả | Biên lai ghi ít hơn số tiền khách nợ | +3 |
+| Thời gian | Ở tương lai: +3. Cũ hơn 1 ngày (có thể gửi lại biên lai cũ): +1 | +1 / +3 |
+| Mã giao dịch | Không có mã giao dịch / mã tham chiếu | +1 |
+| Dấu vết chỉnh ảnh (ELA) | Có vùng ảnh "sáng" bất thường (chỉ với ảnh JPEG) | +1 |
+| Tài khoản nhận khớp | Đúng tài khoản của bạn (kể cả khi bị che "****6789") | −1 |
+
+Tổng điểm từ 3 trở lên → **"Đáng ngờ"**. Thấp hơn → **"Chưa thấy mâu thuẫn"**, kèm lời nhắc kiểm tra trong app ngân hàng.
+
 ## Chạy thử
 
 **Bản có OCR** (khuyên dùng). Cài trong môi trường Python riêng, vì EasyOCR cần OpenCV bản "headless",
@@ -87,13 +89,15 @@ Lần đầu bấm OCR, EasyOCR tự tải model (khoảng 100 MB) về `~/.Easy
 
 **Bản không có OCR** (nhẹ, tự gõ các ô): `pip install -r requirements.txt` rồi `python -m streamlit run app/streamlit_app.py`.
 
-Đo lại OCR: `.venv\Scripts\python -m src.evaluate_ocr --seed 1`.
+Cách dùng app:
 
 1. Tải ảnh mã VietQR **của bạn** (hoặc dán chuỗi QR).
 2. Tải ảnh biên lai khách gửi: app hiện bản đồ ELA nếu ảnh là JPEG.
-3. Gõ lại các dòng trên biên lai (số tiền, bằng chữ, tài khoản nhận, mã giao dịch, thời gian), rồi bấm **Kiểm tra**.
+3. Bấm **"Đọc tự động bằng OCR"** (hoặc tự gõ các dòng trên biên lai), so lại với ảnh, rồi bấm **Kiểm tra**.
 
 Ảnh chỉ được xử lý trong bộ nhớ, không lưu lại.
+
+Đo lại OCR: `.venv\Scripts\python -m src.evaluate_ocr --seed 1`.
 
 ## Cấu trúc
 
@@ -126,9 +130,13 @@ Lần đầu bấm OCR, EasyOCR tự tải model (khoảng 100 MB) về `~/.Easy
   và gần như không phát hiện được kiểu gõ đè trên ảnh chữ nền trắng.
 - Danh sách mã BIN ngân hàng là tự soạn, cần đối chiếu với danh sách chính thức của Napas.
 
-## Thu dữ liệu (bước tiếp theo)
+## Bước tiếp theo: thu dữ liệu thật
 
 1. Xin 30–50 ảnh biên lai thật từ bạn bè (có sự đồng ý), che tên, số tài khoản, số điện thoại trước khi lưu.
 2. Ghi lại các trường đúng của từng biên lai (làm "đáp án" cho OCR).
 3. Với một phần ảnh, tự sửa số tiền bằng công cụ chỉnh ảnh thông thường để làm **bộ test riêng**
    (không công bố, không viết công cụ tự động làm việc này), rồi đo: tỉ lệ phát hiện, tỉ lệ báo nhầm.
+
+## Giấy phép
+
+Code dùng giấy phép [MIT](LICENSE). Dữ liệu và model bên thứ ba giữ giấy phép riêng của nguồn gốc.
