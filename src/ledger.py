@@ -4,8 +4,9 @@ Mỗi hàm mở một kết nối riêng rồi đóng lại. Chậm hơn một c
 (Streamlit, FastAPI) gọi từ nhiều luồng khác nhau.
 
 Bảng:
-    orders        đơn hàng: mã, số tiền, thời điểm tạo, ghi chú
-    transactions  giao dịch: mã giao dịch là KHOÁ CHÍNH, nên thông báo gửi trùng không bị ghi hai lần
+    orders         đơn hàng: mã, số tiền, thời điểm tạo, ghi chú
+    transactions   giao dịch: mã giao dịch là KHOÁ CHÍNH, nên thông báo gửi trùng không bị ghi hai lần
+    receipt_codes  mã giao dịch đọc được trên các bill khách gửi, để phát hiện một bill dùng cho nhiều đơn
 """
 
 import random
@@ -38,10 +39,10 @@ CREATE TABLE IF NOT EXISTS transactions (
     reason      TEXT NOT NULL,
     received_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS receipt_images (
-    hash        TEXT NOT NULL,          -- dấu vân tay 64 bit của ảnh, KHÔNG lưu ảnh
-    order_code  TEXT,
-    seen_at     TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS receipt_codes (
+    transaction_code TEXT NOT NULL,     -- mã giao dịch đọc từ bill khách gửi (KHÔNG lưu ảnh)
+    order_code       TEXT,
+    seen_at          TEXT NOT NULL
 );
 """
 
@@ -151,6 +152,29 @@ class Ledger:
             rows = conn.execute("SELECT * FROM transactions WHERE kind = ? ORDER BY received_at",
                                 (MANUAL,)).fetchall()
         return [dict(r) for r in rows]
+
+    # --- Bill khách gửi ---------------------------------------------------
+
+    def remember_receipt(self, transaction_code: str, order_code: str | None = None,
+                         now: datetime | None = None) -> list[dict]:
+        """Ghi nhớ mã giao dịch trên một bill. Trả về các lần mã này đã xuất hiện TRƯỚC đó (ở đơn khác).
+
+        Vì sao không so ảnh? Đã thử dấu vân tay ảnh (perceptual hash): hai bill khác nhau cùng mẫu ngân hàng
+        giống nhau tới mức không phân biệt được với một bill bị nén lại (xem README). Mã giao dịch thì mỗi
+        giao dịch thật chỉ có một: cùng một mã xuất hiện ở hai đơn khác nhau là dấu hiệu bill bị dùng lại.
+        """
+        key = "".join(ch for ch in transaction_code if ch.isalnum()).upper()
+        if not key:
+            return []
+        seen_at = (now or datetime.now()).isoformat(timespec="seconds")
+        with closing(self.connect()) as conn, conn:
+            rows = conn.execute("SELECT order_code, seen_at FROM receipt_codes WHERE transaction_code = ? "
+                                "ORDER BY seen_at", (key,)).fetchall()
+            conn.execute("INSERT INTO receipt_codes (transaction_code, order_code, seen_at) VALUES (?, ?, ?)",
+                         (key, order_code, seen_at))
+        # Kiểm tra lại cùng một bill cho cùng một đơn thì không tính là dùng lại
+        same_order = order_code is not None
+        return [dict(r) for r in rows if not (same_order and r["order_code"] == order_code)]
 
     def assign(self, tx_id: str, order_code: str) -> None:
         """Chủ shop xác nhận bằng tay: giao dịch trong hàng chờ thuộc về đơn nào."""

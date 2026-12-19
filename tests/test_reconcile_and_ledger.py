@@ -152,6 +152,19 @@ def test_order_codes_are_unique_and_amount_must_be_positive(ledger):
         ledger.create_order(0)
 
 
+def test_same_receipt_code_on_two_orders_is_reported(ledger):
+    assert ledger.remember_receipt("FT26353112233", "DHAAAAAA") == []
+    # Kiểm tra lại cùng bill cho cùng đơn: không phải dùng lại
+    assert ledger.remember_receipt("FT26353112233", "DHAAAAAA") == []
+    # Cùng mã giao dịch (viết khác: chữ thường, có cách) xuất hiện ở đơn khác: báo
+    previous = ledger.remember_receipt("ft 2635 3112233", "DHBBBBBB")
+    assert [row["order_code"] for row in previous] == ["DHAAAAAA", "DHAAAAAA"]
+
+
+def test_empty_receipt_code_is_ignored(ledger):
+    assert ledger.remember_receipt("  ", "DHAAAAAA") == []
+
+
 def test_data_survives_reopening(tmp_path):
     path = tmp_path / "shop.db"
     code = Ledger(path).create_order(250_000, rng=random.Random(12))
