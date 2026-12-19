@@ -78,6 +78,30 @@ def crc16_ccitt(data: str) -> str:
     return f"{crc:04X}"
 
 
+def tlv(tag: str, value: str) -> str:
+    """Ghép một ô Tag–Length–Value, ví dụ tlv("53", "704") -> "5303704"."""
+    return f"{tag}{len(value):02d}{value}"
+
+
+def build_vietqr(bank_bin: str, account: str, amount: int | None = None, message: str | None = None) -> str:
+    """Tạo chuỗi VietQR NHẬN TIỀN (mã QR thanh toán mà ai cũng tự tạo được trong app ngân hàng).
+
+    Dùng để mỗi đơn hàng có một mã QR riêng: điền sẵn số tiền và nội dung là mã đơn, khách quét là
+    chuyển đúng, không phải gõ tay. Đây là mã YÊU CẦU thanh toán, không phải biên lai.
+    """
+    beneficiary = tlv("00", bank_bin) + tlv("01", account)
+    receiver = tlv("00", "A000000727") + tlv("01", beneficiary) + tlv("02", "QRIBFTTA")
+    # "11" = mã dùng nhiều lần (không có số tiền), "12" = mã dùng một lần (có số tiền)
+    payload = tlv("00", "01") + tlv("01", "12" if amount else "11") + tlv("38", receiver) + tlv("53", "704")
+    if amount:
+        payload += tlv("54", str(amount))
+    payload += tlv("58", "VN")
+    if message:
+        payload += tlv("62", tlv("08", message))
+    payload += "6304"
+    return payload + crc16_ccitt(payload)
+
+
 def parse_vietqr(payload: str) -> VietQR:
     """Đọc chuỗi VietQR. Báo ValueError nếu không phải mã chuyển khoản VietQR."""
     payload = payload.strip()
