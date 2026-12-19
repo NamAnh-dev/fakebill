@@ -1,26 +1,47 @@
-"""Giao diện FakeBill (Streamlit, 100% Python): kiểm tra biên lai chuyển khoản khách gửi.
+"""Giao diện FakeBill (Streamlit, 100% Python).
+
+Hai tab:
+1. Đối soát đơn hàng (khuyên dùng): tạo đơn có mã + mã QR riêng, dán thông báo "tiền về", xem đơn nào
+   đã giao được. Đây là cách chắc chắn: nhìn tiền thật, không nhìn ảnh.
+2. Soi ảnh bill: tìm mâu thuẫn trên bill khách gửi (OCR, số tiền bằng số / bằng chữ, VietQR, ELA).
 
 Chạy (từ thư mục fakebill):
     streamlit run app/streamlit_app.py
 
-Ảnh chỉ được xử lý trong bộ nhớ, không lưu lại ở đâu.
+Ảnh chỉ được xử lý trong bộ nhớ, không lưu lại. Sổ đơn lưu ở data/fakebill.db (đổi bằng biến FAKEBILL_DB).
 """
 
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+import qrcode
 import streamlit as st
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.bank_notifications import parse_notification  # noqa: E402
 from src.checks import ALWAYS_ADVICE, Receipt, check_receipt  # noqa: E402
 from src.ela import ela_heatmap, error_level_map, suspicious_cells  # noqa: E402
 from src.extract import extract_receipt, receipt_to_form  # noqa: E402
+from src.ledger import Ledger  # noqa: E402
 from src.ocr import ocr_available, read_boxes  # noqa: E402
-from src.vietqr import VietQR, parse_vietqr, read_qr_from_image  # noqa: E402
+from src.reconcile import DUPLICATE, MANUAL, MATCHED  # noqa: E402
+from src.vietqr import VietQR, build_vietqr, parse_vietqr, read_qr_from_image  # noqa: E402
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+
+
+def get_ledger() -> Ledger:
+    """Sổ đơn nằm trong thư mục data/ của project, dù chạy app từ thư mục nào."""
+    return Ledger(os.environ.get("FAKEBILL_DB", PROJECT_DIR / "data" / "fakebill.db"))
+
+
+def money(amount: int) -> str:
+    return f"{amount:,}đ".replace(",", ".")
 
 # ---------------------------------------------------------------------------
 # Bước 1: mã QR nhận tiền của bạn
@@ -130,18 +151,129 @@ def receipt_fields_section() -> tuple[Receipt, int | None]:
 
 
 # ---------------------------------------------------------------------------
-# Trang chính
+# Tab 1: đối soát đơn hàng
 # ---------------------------------------------------------------------------
 
-def main() -> None:
-    st.set_page_config(page_title="FakeBill Check", page_icon="🧾", layout="centered")
-    st.title("🧾 FakeBill Check")
-    st.caption("Soi biên lai chuyển khoản khách gửi: các thông tin trên đó có mâu thuẫn với nhau không?")
-    st.warning(ALWAYS_ADVICE, icon="⚠️")
+def new_order_section(ledger: Ledger, my_qr: VietQR | None) -> None:
+    st.subheader("Tạo đơn mới")
+    left, right = st.columns(2)
+    amount = left.number_input("Số tiền đơn hàng", min_value=0, step=1000, value=0, key="order_amount")
+    note = right.text_input("Ghi chú (tên khách, món hàng...)", key="order_note")
+    if st.button("Tạo đơn"):
+        if amount <= 0:
+            st.error("Nhập số tiền đơn hàng lớn hơn 0")
+        else:
+            st.session_state["last_order"] = ledger.create_order(int(amount), note)
 
-    my_qr = my_qr_section()
+    code = st.session_state.get("last_order")
+    order = ledger.order(code) if code else None
+    if order is None:
+        return
+    st.success(f"Đơn **{order.code}**: {money(order.amount)}. Nhờ khách ghi đúng nội dung chuyển khoản: "
+               f"**{order.code}**")
+    if my_qr is None:
+        st.info("Tải mã QR nhận tiền của bạn ở trên để app tạo sẵn mã QR cho đơn này "
+                "(khách quét là có sẵn số tiền và mã đơn, không phải gõ tay).")
+        return
+    payload = build_vietqr(my_qr.bank_bin, my_qr.account, order.amount, order.code)
+    st.image(qrcode.make(payload).get_image(), caption=f"Mã QR cho đơn {order.code}", width=220)
+
+
+def notification_section(ledger: Ledger) -> None:
+    st.subheader("Dán thông báo tiền về")
+    st.caption("Dán tin nhắn / thông báo biến động số dư từ app ngân hàng của BẠN "
+               "(không phải bill khách gửi).")
+    example = "TK 0123456789 +250,000VND luc 19-12-2026 10:15. SD 5,000,000VND. ND: DH..."
+    text = st.text_area("Thông báo biến động số dư", key="notification_text", height=90, placeholder=example)
+    if not st.button("Ghi nhận tiền về"):
+        return
+    tx = parse_notification(text)
+    if tx is None:
+        st.error("Không đọc được số tiền trong thông báo. App không đoán: hãy kiểm tra lại nội dung dán vào.")
+        return
+    result = ledger.record(tx)
+    if result.kind == MATCHED:
+        st.success(f"Đã ghi {money(tx.amount)} cho đơn **{result.order_code}** ({result.reason}).")
+    elif result.kind == MANUAL:
+        hint = f" Gợi ý: {', '.join(result.suggestions[:3])}." if result.suggestions else ""
+        st.warning(f"Chưa ghép được {money(tx.amount)}: {result.reason}. Xem mục hàng chờ bên dưới.{hint}")
+    elif result.kind == DUPLICATE:
+        st.info(result.reason)
+    else:
+        st.info(f"Bỏ qua: {result.reason}")
+
+
+def orders_table(ledger: Ledger) -> None:
+    st.subheader("Đơn hàng")
+    orders = ledger.orders()
+    if not orders:
+        st.caption("Chưa có đơn nào.")
+        return
+    st.dataframe([{"Mã đơn": o.code, "Số tiền": money(o.amount), "Đã nhận": money(o.paid),
+                   "Trạng thái": o.status, "Giao hàng được?": "✅ Được" if o.can_ship else "⛔ Chưa",
+                   "Ghi chú": o.note} for o in orders], hide_index=True)
+
+
+def manual_queue_section(ledger: Ledger) -> None:
+    queue = ledger.manual_queue()
+    st.subheader(f"Hàng chờ kiểm tra tay ({len(queue)})")
+    if not queue:
+        st.caption("Không có giao dịch nào chờ kiểm tra.")
+        return
+    unpaid = [o for o in ledger.orders() if not o.can_ship]
+    for row in queue:
+        with st.container(border=True):
+            st.markdown(f"**{money(row['amount'])}**, nội dung: `{row['memo'] or '(trống)'}`")
+            st.caption(row["reason"])
+            if not unpaid:
+                st.caption("Không còn đơn nào chưa nhận đủ tiền.")
+                continue
+            # Đơn cùng số tiền đứng đầu danh sách
+            options = sorted(unpaid, key=lambda o: o.amount != row["amount"])
+            choice = st.selectbox("Giao dịch này của đơn nào?", options, key=f"pick_{row['id']}",
+                                  format_func=lambda o: f"{o.code}: {money(o.amount)} {o.note}".strip())
+            if st.button("Gán cho đơn này", key=f"assign_{row['id']}"):
+                ledger.assign(row["id"], choice.code)
+                st.rerun()
+
+
+def orders_tab(ledger: Ledger, my_qr: VietQR | None) -> None:
+    st.caption("Cách chắc chắn: chỉ giao hàng khi TIỀN THẬT đã về tài khoản của bạn, đúng mã đơn, đủ tiền. "
+               "Bill khách gửi chỉ là một tấm ảnh.")
+    new_order_section(ledger, my_qr)
+    notification_section(ledger)
+    orders_table(ledger)
+    manual_queue_section(ledger)
+
+
+# ---------------------------------------------------------------------------
+# Tab 2: soi ảnh bill
+# ---------------------------------------------------------------------------
+
+def show_ledger_status(ledger: Ledger, receipt: Receipt) -> None:
+    """Đối chiếu bill với sổ đối soát: bill dùng lại? đơn này tiền đã về chưa?"""
+    order_code = st.session_state.get("receipt_order", "").strip().upper() or None
+    if receipt.transaction_code.strip():
+        for row in ledger.remember_receipt(receipt.transaction_code, order_code):
+            where = f"đơn {row['order_code']}" if row["order_code"] else "một lần kiểm tra trước"
+            st.error(f"Mã giao dịch này đã xuất hiện trên bill của {where} lúc {row['seen_at']}: "
+                     "bill có thể bị dùng lại.", icon="♻️")
+    if order_code is None:
+        return
+    order = ledger.order(order_code)
+    if order is None:
+        st.warning(f"Không có đơn {order_code} trong sổ đối soát.")
+    elif order.can_ship:
+        st.success(f"Theo sổ đối soát, đơn {order.code} đã nhận {money(order.paid)}: giao hàng được.")
+    else:
+        st.error(f"Theo sổ đối soát, đơn {order.code} mới nhận {money(order.paid)} / {money(order.amount)}: "
+                 "CHƯA giao hàng, dù bill trông thế nào.", icon="⛔")
+
+
+def receipt_tab(ledger: Ledger, my_qr: VietQR | None) -> None:
     cell_count = receipt_image_section()
     receipt, expected = receipt_fields_section()
+    st.text_input("Bill này cho đơn nào? (mã đơn, có thể bỏ trống)", key="receipt_order")
 
     if st.button("Kiểm tra biên lai", type="primary"):
         report = check_receipt(receipt, my_qr=my_qr, expected_amount=expected,
@@ -153,7 +285,27 @@ def main() -> None:
         for finding in report.findings:
             sign = "🔴 +" if finding.points > 0 else ("🟢 " if finding.points < 0 else "⚪ ")
             st.markdown(f"{sign}{finding.points} &nbsp; {finding.message}")
+        show_ledger_status(ledger, receipt)
         st.caption(ALWAYS_ADVICE)
+
+
+# ---------------------------------------------------------------------------
+# Trang chính
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    st.set_page_config(page_title="FakeBill Check", page_icon="🧾", layout="centered")
+    st.title("🧾 FakeBill Check")
+    st.caption("Bill đẹp chưa chắc tiền đã về: đối soát tiền thật với đơn hàng, và soi mâu thuẫn trên bill.")
+    st.warning(ALWAYS_ADVICE, icon="⚠️")
+
+    ledger = get_ledger()
+    my_qr = my_qr_section()
+    orders, receipts = st.tabs(["💰 Đối soát đơn hàng (khuyên dùng)", "🧾 Soi ảnh bill"])
+    with orders:
+        orders_tab(ledger, my_qr)
+    with receipts:
+        receipt_tab(ledger, my_qr)
 
 
 main()

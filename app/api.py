@@ -13,6 +13,7 @@ Vì vậy MỌI yêu cầu phải kèm header X-Api-Key đúng mật khẩu; ch�
 import os
 import secrets
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -95,9 +96,10 @@ def build_app(ledger: Ledger, secret: str | None, bank_bin: str | None = None,
 
 
 def build_default_app() -> FastAPI:
-    """App thật: sổ đơn ở data/fakebill.db, cấu hình qua biến môi trường."""
+    """App thật: sổ đơn ở data/fakebill.db (trong thư mục project), cấu hình qua biến môi trường."""
+    default_db = Path(__file__).resolve().parents[1] / "data" / "fakebill.db"
     return build_app(
-        Ledger(os.environ.get("FAKEBILL_DB", "data/fakebill.db")),
+        Ledger(os.environ.get("FAKEBILL_DB", default_db)),
         secret=os.environ.get("FAKEBILL_SECRET"),
         bank_bin=os.environ.get("FAKEBILL_BANK_BIN"),
         account=os.environ.get("FAKEBILL_ACCOUNT"),
