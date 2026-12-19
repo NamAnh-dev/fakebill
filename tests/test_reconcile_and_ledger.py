@@ -1,6 +1,7 @@
 """Test cho src/reconcile.py và src/ledger.py: ghép tiền về với đúng đơn."""
 
 import random
+from datetime import datetime
 
 import pytest
 
@@ -79,6 +80,15 @@ def test_no_code_goes_to_manual_queue_with_same_amount_suggestion(ledger):
     assert result.suggestions == [code_a]                       # chỉ GỢI Ý, không tự ghi
     assert ledger.order(code_a).status == UNPAID
     assert [row["id"] for row in ledger.manual_queue()] == ["t1"]
+
+
+def test_same_amount_suggestions_put_nearest_order_first(ledger):
+    """Nhiều đơn cùng số tiền: đơn tạo gần lúc tiền về nhất được gợi ý đầu tiên."""
+    rng = random.Random(13)
+    old = ledger.create_order(250_000, rng=rng, now=datetime(2026, 12, 19, 8, 0))
+    recent = ledger.create_order(250_000, rng=rng, now=datetime(2026, 12, 19, 10, 0))
+    payment = Transaction(id="t1", amount=250_000, memo="ck", time=datetime(2026, 12, 19, 10, 5))
+    assert ledger.record(payment).suggestions == [recent, old]
 
 
 def test_same_amount_never_auto_matches(ledger):

@@ -18,7 +18,16 @@ from pathlib import Path
 
 from src.bank_notifications import Transaction
 from src.order_code import new_order_code
-from src.reconcile import DUPLICATE, MANUAL, MATCHED, Match, can_ship, match_transaction, order_status
+from src.reconcile import (
+    DUPLICATE,
+    MANUAL,
+    MATCHED,
+    Match,
+    OpenOrder,
+    can_ship,
+    match_transaction,
+    order_status,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
@@ -132,7 +141,8 @@ class Ledger:
 
         all_orders = self.orders()
         amounts = {o.code: o.amount for o in all_orders}
-        unpaid = {o.code: o.amount for o in all_orders if not o.can_ship}
+        unpaid = [OpenOrder(o.code, o.amount, datetime.fromisoformat(o.created_at))
+                  for o in all_orders if not o.can_ship]
         match: Match = match_transaction(tx, amounts, unpaid)
 
         received_at = (now or datetime.now()).isoformat(timespec="seconds")

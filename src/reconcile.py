@@ -10,6 +10,7 @@ thường; ghép theo số tiền thì tiền của khách A có thể bị tín
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from src.bank_notifications import Transaction
 from src.order_code import ALPHABET, find_code_candidates, find_valid_codes
@@ -25,6 +26,15 @@ UNPAID = "Chưa thấy tiền"
 PARTIAL = "Thiếu tiền"
 PAID = "Đã nhận đủ"
 OVERPAID = "Nhận dư"
+
+
+@dataclass
+class OpenOrder:
+    """Đơn chưa nhận đủ tiền, dùng để gợi ý cho người kiểm tra tay."""
+
+    code: str
+    amount: int
+    created_at: datetime | None = None
 
 
 @dataclass
@@ -61,18 +71,29 @@ def one_char_apart(a: str, b: str) -> bool:
     return len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]]
 
 
-def suggest_orders(tx: Transaction, candidates: list[str], unpaid: dict[str, int]) -> list[str]:
-    """Gợi ý đơn có thể là của giao dịch này: mã gần giống mã khách gõ, hoặc cùng số tiền."""
-    similar = [code for code in unpaid for cand in candidates if one_char_apart(code, cand)]
-    same_amount = [code for code, amount in unpaid.items() if amount == tx.amount]
+def minutes_apart(tx: Transaction, order: OpenOrder) -> float:
+    """Tiền về cách lúc tạo đơn bao nhiêu phút. Không biết giờ thì coi như rất xa."""
+    if tx.time is None or order.created_at is None:
+        return float("inf")
+    return abs((tx.time - order.created_at).total_seconds()) / 60
+
+
+def suggest_orders(tx: Transaction, candidates: list[str], unpaid: list[OpenOrder]) -> list[str]:
+    """Gợi ý đơn có thể là của giao dịch này, đơn khả năng cao nhất đứng đầu:
+
+    1. đơn có mã gần giống mã khách gõ (sai 1 ký tự / đảo 2 ký tự);
+    2. đơn cùng số tiền, đơn tạo GẦN lúc tiền về nhất đứng trước (khách thường trả ngay sau khi đặt).
+    """
+    similar = [o.code for o in unpaid for cand in candidates if one_char_apart(o.code, cand)]
+    same_amount = sorted((o for o in unpaid if o.amount == tx.amount), key=lambda o: minutes_apart(tx, o))
     suggestions = []
-    for code in similar + same_amount:
+    for code in similar + [o.code for o in same_amount]:
         if code not in suggestions:
             suggestions.append(code)
     return suggestions
 
 
-def match_transaction(tx: Transaction, orders: dict[str, int], unpaid: dict[str, int]) -> Match:
+def match_transaction(tx: Transaction, orders: dict[str, int], unpaid: list[OpenOrder]) -> Match:
     """Ghép một giao dịch với đơn hàng.
 
     orders: mọi đơn của shop {mã: số tiền}; unpaid: các đơn chưa nhận đủ tiền (dùng để gợi ý).
