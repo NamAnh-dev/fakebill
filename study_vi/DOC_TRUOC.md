@@ -1,6 +1,60 @@
 # Đọc trước – FakeBill Check
 
-Đọc theo thứ tự: `vn_money.py` → `vietqr.py` → `checks.py` → `ela.py` → `app/streamlit_app.py`. Khoảng 40 phút.
+**Phần mới (FakeBill v2, đối soát):** đọc mục 0 trước. Đọc theo thứ tự: `order_code.py` → `bank_notifications.py`
+→ `reconcile.py` → `ledger.py` → `app/api.py` → `evaluate_reconcile.py`. Khoảng 45 phút.
+
+**Phần cũ (soi bill):** `vn_money.py` → `vietqr.py` → `checks.py` → `ela.py` → `app/streamlit_app.py`. Khoảng 40 phút.
+
+---
+
+## 0. FakeBill v2: đối soát tiền thật
+
+### 0.1. Đổi bài toán, không chỉ đổi model
+
+Câu hỏi cũ: "bill này thật hay giả?". Câu hỏi mới: "tiền của đơn này đã về chưa?". Câu hỏi mới **trả lời chắc chắn
+được** bằng bản ghi của ngân hàng, câu hỏi cũ thì không (bill AI tạo khớp hoàn toàn). Trong phỏng vấn, đây là
+ví dụ của tư duy sản phẩm: trước khi làm model tốt hơn, hỏi xem có dữ liệu nào trả lời thẳng câu hỏi không.
+
+### 0.2. Ký tự kiểm tra (Luhn mod N)
+
+Đi từ phải sang trái, nhân đôi giá trị ký tự thứ 1, 3, 5...; nếu kết quả ≥ N thì cộng "hai chữ số" của nó trong hệ
+cơ số N (`addend // n + addend % n`); ký tự kiểm tra làm tổng chia hết cho N. Vì sao bắt được mọi lỗi sai một ký
+tự? Phép "nhân đôi rồi cộng chữ số" biến hai ký tự khác nhau thành hai giá trị khác nhau (khi N chẵn), nên đổi một
+ký tự thì tổng đổi một lượng không chia hết cho N, và không thể vẫn chia hết. Test thử mọi vị trí × mọi ký tự. Đảo hai ký tự cạnh
+nhau: một ký tự bị nhân đôi, ký tự kia không, nên tổng thường đổi (đo được 99,78%; vài cặp đặc biệt thì không).
+
+### 0.3. Ba thói quen của hệ thống xử lý tiền
+
+1. **Idempotent:** cùng một thông báo đến hai lần thì kết quả như một lần. Ở đây: mã giao dịch là `PRIMARY KEY`.
+2. **Mặc định an toàn:** không chắc thì không làm gì nguy hiểm (không ghi tiền theo số tiền, API chưa có khoá thì
+   từ chối hết).
+3. **Người duyệt cho phần khó:** hàng chờ kiểm tra tay kèm gợi ý. Máy làm phần chắc chắn, người làm phần mơ hồ.
+
+### 0.4. Đo khi chưa có dữ liệu thật
+
+Không có dữ liệu thật thì mô phỏng, nhưng phải nói rõ mô phỏng đo được gì: nó kiểm tra code giữ đúng quy tắc trong
+mọi ca khó và so các cách làm với nhau; nó **không** cho biết tỉ lệ ngoài đời. Seed 0 là bộ dev (đã nhìn khi sửa
+cách xếp gợi ý), seed 1–2 là bộ test, giống train / validation / test.
+
+### 0.5. Một thử nghiệm thất bại cũng là kết quả
+
+`experiment_image_hash.py`: perceptual hash không phân biệt được hai bill khác nhau cùng mẫu với một bill bị nén
+lại. Ghi lại thất bại (kèm số liệu) giúp người đọc tin các con số khác, và tránh người sau làm lại.
+
+### 0.6. Bài tập
+
+1. Đổi `MEMO_LIMIT` trong `simulate_orders.py` thành 15 rồi chạy lại đo. Tỉ lệ tự xác nhận đổi thế nào? Vì sao?
+2. Viết test: khách chuyển 3 lần cho một đơn, lần cuối dư 1.000đ. Trạng thái đơn phải là gì?
+3. Gọi API bằng `curl` hoặc `httpx` khi chạy uvicorn: thử gửi webhook không có khoá, xem mã lỗi trả về.
+
+### 0.7. Câu hỏi phỏng vấn có thể gặp
+
+- *Sao không train model phát hiện bill do AI tạo?* Model như vậy chạy đua với công cụ tạo ảnh và luôn có báo
+  nhầm; bản ghi ngân hàng trả lời thẳng câu hỏi "tiền về chưa" mà không cần đoán.
+- *Thông báo đến hai lần thì sao?* Mã giao dịch là khoá chính, lần hai bị bỏ qua; có test riêng cho việc này.
+- *Ai cũng gửi được "tiền về" vào webhook à?* Không, cần khoá; ngoài đời nên dùng chữ ký của dịch vụ webhook.
+- *Hàng chờ kiểm tra tay có làm chậm shop không?* Có, khoảng 13–15% đơn trong mô phỏng. Đó là cái giá để giao
+  nhầm bằng 0; quét QR giúp giảm phần này vì khách không phải gõ mã.
 
 ---
 
