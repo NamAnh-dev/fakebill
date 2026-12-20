@@ -73,6 +73,19 @@ chưa từng dùng để sửa code: 68,3% ảnh đọc đúng cả 5 trường,
 đọc sai. Lần đo đầu trên bộ dev chỉ 5% và báo nhầm 33%; sửa bằng cách dò nhãn trên chữ không dấu và
 không chắc thì nói "không đọc được" thay vì đoán. Chi tiết: [`reports/ocr_eval.md`](reports/ocr_eval.md).
 
+| Trường (bộ test, 60 ảnh tổng hợp) | Đọc đúng | Định nghĩa "đúng" |
+| --- | ---: | --- |
+| Số tiền bằng số | 93,3% | đổi ra số nguyên, bằng đúng số tiền thật |
+| Số tiền bằng chữ | 86,7% | đọc chữ ra số (bộ đọc số tiếng Việt), bằng đúng số tiền thật |
+| Thời gian | 88,3% | khớp chính xác ngày giờ |
+| Mã giao dịch | 86,7% | khớp từng ký tự |
+| Tài khoản nhận | 81,7% | khớp sau khi bỏ dấu cách / dấu chấm |
+| **Cả 5 trường** | **68,3%** | |
+
+Chữ nhỏ dưới 16 điểm ảnh là chỗ OCR yếu nhất (chỉ 40,9% ảnh đúng cả 5 trường, chữ vừa / lớn 84,2%).
+Các con số này đo trên **ảnh chữ tổng hợp** (font Windows, nền trắng), không phải ảnh chụp màn hình app ngân hàng
+thật, nên không nói được tỉ lệ ngoài đời; dùng để so trước / sau khi sửa code.
+
 ## Cách hoạt động
 
 ### Lớp 1: đối soát (cốt lõi)
