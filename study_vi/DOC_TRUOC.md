@@ -173,7 +173,7 @@ cd D:\Kaggle\Project\fakebill
 python -m venv .venv; .\.venv\Scripts\Activate.ps1
 pip install -r requirements-ocr.txt          # bản đầy đủ có EasyOCR (lần đầu tự tải ~100 MB model)
 # (chỉ cần đối soát, không cần OCR: pip install -r requirements.txt)
-python -m pytest -q                          # 138 test
+python -m pytest -q                          # 148 test
 python -m src.evaluate_reconcile             # mô phỏng 3 × 1.000 đơn, vài giây
 python -m src.evaluate_ocr --seed 1          # bộ test OCR, khoảng 2 phút
 python -m src.experiment_image_hash
@@ -231,7 +231,7 @@ python -m uvicorn app.api:build_default_app --factory     # API, mở http://127
 > - On 3 × 1,000 simulated orders with hard cases, shipped 0 unpaid orders vs 26–35 when trusting receipt images and
 >   40–59 when matching by amount; 85–87% auto-confirmed.
 > - Kept a receipt checker as a second layer (Vietnamese OCR, number-words parser, VietQR CRC-16); error analysis raised
->   full-receipt extraction on held-out synthetic images from 5% to 68% and cut false alarms from 33% to 0%. 138 tests.
+>   full-receipt extraction on held-out synthetic images from 5% to 68% and cut false alarms from 33% to 0%. 148 tests.
 
 ## 12. Tự kiểm tra trước khi sang Hand Magic
 

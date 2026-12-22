@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from src.bank_notifications import Transaction
+from src.bank_notifications import Transaction, from_webhook
 from src.ledger import Ledger
 from src.order_code import ALPHABET, check_char
 from src.reconcile import (
@@ -180,3 +180,29 @@ def test_data_survives_reopening(tmp_path):
     code = Ledger(path).create_order(250_000, rng=random.Random(12))
     Ledger(path).record(tx("t1", 250_000, code))
     assert Ledger(path).order(code).can_ship
+
+
+# --- Các lỗi tìm thấy khi rà soát 22/12/2026 (giữ test để lỗi không quay lại) ---
+
+def test_same_payment_from_webhook_and_sms_is_not_added_twice(ledger):
+    """Khách trả một nửa, webhook và tin nhắn cùng báo. Trước khi sửa: cộng thành đủ tiền -> giao nhầm."""
+    code = ledger.create_order(500_000, rng=random.Random(5))
+    ledger.record(Transaction("webhook-1", 250_000, code, source="webhook"))
+    result = ledger.record(Transaction("sms-abc", 250_000, code, source="sms"))
+    assert result.kind == MANUAL and result.suggestions == [code]
+    assert ledger.order(code).paid == 250_000 and not ledger.order(code).can_ship
+
+
+def test_two_equal_payments_on_the_same_channel_are_both_counted(ledger):
+    code = ledger.create_order(500_000, rng=random.Random(6))
+    ledger.record(Transaction("webhook-1", 250_000, code, source="webhook"))
+    assert ledger.record(Transaction("webhook-2", 250_000, code, source="webhook")).kind == MATCHED
+    assert ledger.order(code).can_ship
+
+
+def test_webhook_with_timezone_does_not_crash_the_suggestions(ledger):
+    code = ledger.create_order(300_000, rng=random.Random(7))
+    tx_with_zone = from_webhook({"id": 9, "amount": 300_000, "content": "quen ghi ma",
+                                 "time": "2026-12-22T10:15:00+07:00"})
+    result = ledger.record(tx_with_zone)
+    assert result.kind == MANUAL and result.suggestions == [code]

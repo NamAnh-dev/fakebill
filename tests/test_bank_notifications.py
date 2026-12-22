@@ -86,3 +86,30 @@ def test_from_webhook():
 def test_from_webhook_missing_field():
     with pytest.raises(ValueError, match="amount"):
         from_webhook({"id": 1, "content": "x"})
+
+
+# --- Các lỗi tìm thấy khi rà soát 22/12/2026 (giữ test để lỗi không quay lại) ---
+
+@pytest.mark.parametrize("header, amount", [
+    ("Tai khoan 0123456789 tang 10,000 VND luc 22/12/2026 10:15.", 10_000),
+    ("TK 0123456789 +10,000VND luc 22/12/2026 10:15.", 10_000),
+])
+def test_amount_typed_by_the_customer_in_the_memo_is_ignored(header, amount):
+    # Khách chuyển 10.000đ nhưng gõ "+5,000,000" vào nội dung. Trước khi sửa, mẫu "tăng" đọc ra 5.000.000đ.
+    tx = parse_notification(f"{header} ND: +5,000,000 DH7K3MQ9")
+    assert tx.amount == amount and "DH7K3MQ9" in tx.memo
+
+
+def test_amount_only_in_the_memo_is_not_read():
+    assert parse_notification("TK 0123456789 luc 22/12/2026 10:15. ND: +5,000,000 DH7K3MQ9") is None
+
+
+def test_two_different_amount_styles_are_not_guessed():
+    # Không có chữ "ND:" nên không tách được phần khách gõ: trả về None thay vì đoán
+    assert parse_notification("TK 0123456789 tang 10,000 VND. NGUYEN VAN A +5,000,000 DH7K3MQ9") is None
+
+
+@pytest.mark.parametrize("time", ["2026-12-22T10:15:00+07:00", "2026-12-22T03:15:00Z", "2026-12-22T10:15:00"])
+def test_webhook_time_is_converted_to_vietnam_time(time):
+    tx = from_webhook({"id": 1, "amount": 1000, "content": "x", "time": time})
+    assert tx.time == datetime(2026, 12, 22, 10, 15)
