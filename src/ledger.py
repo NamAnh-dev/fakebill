@@ -144,6 +144,10 @@ class Ledger:
         unpaid = [OpenOrder(o.code, o.amount, datetime.fromisoformat(o.created_at))
                   for o in all_orders if not o.can_ship]
         match: Match = match_transaction(tx, amounts, unpaid)
+        if match.kind == MATCHED and self.seen_on_other_channel(tx, match.order_code):
+            reason = (f"Đơn {match.order_code} đã nhận đúng số tiền này qua kênh khác: có thể là CÙNG một "
+                      "khoản tiền được báo hai lần, xem sao kê trước khi gán")
+            match = Match(MANUAL, None, reason, [match.order_code])
 
         received_at = (now or datetime.now()).isoformat(timespec="seconds")
         with closing(self.connect()) as conn, conn:
@@ -155,6 +159,17 @@ class Ledger:
                  match.kind, match.order_code, match.reason, received_at),
             )
         return RecordResult(match.kind, match.order_code, match.reason, match.suggestions)
+
+    def seen_on_other_channel(self, tx: Transaction, order_code: str) -> bool:
+        """Đơn này đã được ghi đúng số tiền này từ KÊNH KHÁC (webhook / tin nhắn) chưa?
+
+        Mã giao dịch của hai kênh khác nhau nên khoá chính không chặn được: khách trả một nửa, webhook và
+        tin nhắn cùng báo, cộng lại thành "đủ tiền". Không chắc là trùng hay là hai lần trả, nên để người xem.
+        """
+        with closing(self.connect()) as conn:
+            row = conn.execute("SELECT 1 FROM transactions WHERE kind = ? AND order_code = ? AND amount = ? "
+                               "AND source <> ?", (MATCHED, order_code, tx.amount, tx.source)).fetchone()
+        return row is not None
 
     def manual_queue(self) -> list[dict]:
         """Giao dịch tiền vào chưa ghép được, chờ chủ shop kiểm tra tay."""

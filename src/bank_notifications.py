@@ -15,7 +15,7 @@ Nguyên tắc giống phần OCR: không chắc thì trả về None ("không đ
 import hashlib
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from src.vn_money import parse_amount_digits, strip_accents
 
@@ -35,6 +35,8 @@ class Transaction:
     def is_incoming(self) -> bool:
         return self.amount > 0
 
+
+VIETNAM_TIME = timezone(timedelta(hours=7))
 
 # Số tiền có dấu + / - đứng trước. Dấu không được đứng sau chữ số, để không đọc nhầm ngày "19-12-2026"
 # thành "-12".
@@ -71,15 +73,24 @@ def read_time(text: str) -> datetime | None:
 
 
 def read_amount(text: str, plain: str) -> int | None:
-    """Số tiền có dấu: dương là tiền vào, âm là tiền ra. Không thấy thì None."""
-    match = SIGNED_AMOUNT.search(text)
-    if match:
-        sign, number = match.groups()
+    """Số tiền có dấu: dương là tiền vào, âm là tiền ra. Không thấy thì None.
+
+    Chỉ đọc phần TRƯỚC nội dung chuyển khoản. Nội dung do KHÁCH gõ, nên không được tin: khách chuyển 10.000đ
+    mà ghi "+5,000,000" vào nội dung thì số tiền vẫn phải là 10.000đ.
+    """
+    memo = MEMO_MARKERS.search(plain)
+    if memo:
+        text, plain = text[:memo.start()], plain[:memo.start()]
+    signed = SIGNED_AMOUNT.search(text)
+    worded = WORDED_AMOUNT.search(plain)
+    if signed and worded:
+        return None   # hai cách viết số tiền trong cùng một tin: không biết tin số nào, không đoán
+    if signed:
+        sign, number = signed.groups()
         value = parse_amount_digits(number)
         return value if sign == "+" else -value
-    match = WORDED_AMOUNT.search(plain)
-    if match:
-        word, number = match.groups()
+    if worded:
+        word, number = worded.groups()
         value = parse_amount_digits(number)
         return value if word == "tang" else -value
     return None
@@ -123,6 +134,16 @@ def parse_notification(text: str) -> Transaction | None:
     )
 
 
+def to_vietnam_time(time: datetime) -> datetime:
+    """Đổi giờ có múi giờ ("...+07:00", "...Z") về giờ Việt Nam không ghi múi giờ, cùng kiểu với giờ tạo đơn.
+
+    Python không cho trừ hai mốc giờ khi chỉ một bên có múi giờ (TypeError), nên phải đưa về một kiểu.
+    """
+    if time.tzinfo is None:
+        return time
+    return time.astimezone(VIETNAM_TIME).replace(tzinfo=None)
+
+
 def from_webhook(data: dict) -> Transaction:
     """Chuyển JSON từ webhook (schema tự đặt) thành Transaction. Thiếu trường bắt buộc thì ValueError.
 
@@ -137,7 +158,7 @@ def from_webhook(data: dict) -> Transaction:
         id=f"webhook-{data['id']}",
         amount=int(data["amount"]),
         memo=str(data["content"]),
-        time=datetime.fromisoformat(time) if time else None,
+        time=to_vietnam_time(datetime.fromisoformat(time)) if time else None,
         account=data.get("account"),
         source="webhook",
     )

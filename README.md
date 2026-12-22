@@ -11,9 +11,9 @@ are matched to orders by that code, and an order is shippable only when real mon
 the amount. Anything uncertain goes to a manual review queue, never matched by amount alone. On 3 × 1,000
 simulated orders with hard cases, it shipped 0 unpaid orders, versus 26–35 when trusting receipt images and
 40–59 when matching by amount; 85–87% of paid orders were confirmed automatically. The receipt checker (OCR,
-amount in digits vs words, VietQR, ELA) remains as a second layer. Python, FastAPI, Streamlit, 138 tests.
+amount in digits vs words, VietQR, ELA) remains as a second layer. Python, FastAPI, Streamlit, 148 tests.
 
-**Trạng thái:** bản 3 (FakeBill v2: thêm lớp đối soát), 138 test, `ruff` không
+**Trạng thái:** bản 3 (FakeBill v2: thêm lớp đối soát), 148 test, `ruff` không
 báo lỗi. Số liệu đối soát đến từ mô phỏng (tỉ lệ kiểu khách là giả định); chưa nối với ngân hàng thật và
 chưa đo trên bill thật.
 
@@ -109,6 +109,11 @@ Ngân hàng báo tiền về ─► webhook (có X-Api-Key) hoặc dán tin nh�
 - Mã đơn có ký tự kiểm tra (`src/order_code.py`): thuật toán Luhn mod 32, cùng họ với thuật toán của số thẻ
   ngân hàng. Gõ sai một ký tự bất kỳ đều bị phát hiện (test thử mọi vị trí × mọi ký tự); đảo hai ký tự cạnh
   nhau bị phát hiện 99,78% (19.385 lần thử). Mã sai không bị ghi nhầm sang đơn khác mà vào hàng chờ.
+- **Không tin số tiền khách tự gõ (lỗi tìm ra 22/12):** khách chuyển 10.000đ mà ghi "+5,000,000" vào nội dung thì với mẫu
+  tin "tăng 10,000" bản cũ đọc ra 5.000.000đ và cho giao hàng. Giờ chỉ đọc số tiền ở phần **trước** nội dung chuyển khoản.
+- **Cùng một khoản tiền báo qua hai kênh (lỗi tìm ra 22/12):** webhook và tin nhắn có mã khác nhau nên khoá chính không
+  chặn được, khách trả một nửa bị cộng thành đủ. Giờ lần báo thứ hai từ kênh khác vào hàng chờ. Mô phỏng 3 × 1.000 đơn
+  không thấy hai lỗi này vì nó chỉ sinh giao dịch kiểu webhook, bỏ qua bước đọc tin nhắn.
 - **Thông báo gửi trùng không bị cộng hai lần:** mã giao dịch là khoá chính trong SQLite; tin nhắn không có mã
   thì lấy dấu vân tay của nội dung.
 - **Webhook có khoá:** webhook "tiền về" chính là thứ kẻ gian muốn giả. Mọi yêu cầu phải có `X-Api-Key`; chưa
@@ -185,7 +190,7 @@ Tài liệu API tự sinh: http://127.0.0.1:8000/docs (`POST /orders`, `GET /ord
 | `src/evaluate_ocr.py` | Đo OCR trên ảnh chữ tổng hợp, bộ dev (seed 0) và test (seed 1) |
 | `app/streamlit_app.py` | Giao diện 2 tab: đối soát đơn hàng, soi ảnh bill |
 | `app/api.py` | API FastAPI có khoá: tạo đơn, webhook tiền về, hàng chờ |
-| `tests/` | 138 test: mọi lỗi gõ mã, mẫu thông báo, ca khó đối soát, API (cả webhook giả), AppTest giao diện |
+| `tests/` | 148 test: mọi lỗi gõ mã, mẫu thông báo, ca khó đối soát, API (cả webhook giả), AppTest giao diện |
 
 ## Nguyên tắc an toàn
 
